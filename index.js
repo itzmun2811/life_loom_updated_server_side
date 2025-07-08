@@ -2,7 +2,7 @@ const dotenv=require('dotenv');
 const express=require('express');
 const cors=require('cors');
 dotenv.config();
-const { MongoClient, ServerApiVersion } = require('mongodb');
+const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 const stripe = require('stripe')(process.env.PAYMENT_GATEWAY_KEY); 
 const app =express();
 const port=process.env.PORT || 3000;
@@ -26,8 +26,32 @@ const client = new MongoClient(uri, {
 async function run() {
   try {
 
-    const db=client.db('LifeInsurancePolicy');
+    const db=client.db('lifeInsurancePolicy');
     const policyCollection=db.collection('allPolicy');
+
+
+
+  app.get('/allPolicies',async(req,res)=>{
+    const result =await policyCollection.find().toArray()
+    res.send(result)
+  })
+  app.get('/allPolicies/:id',async(req,res)=>{
+    const id= req.params.id
+    const query={
+        _id: new ObjectId(id)
+    }
+    const result =await policyCollection.findOne(query)
+    res.send(result)
+  })
+
+
+
+
+
+
+
+
+
 
     // Connect the client to the server	(optional starting in v4.7)
     await client.connect();
