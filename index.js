@@ -28,6 +28,7 @@ async function run() {
 
     const db=client.db('lifeInsurancePolicy');
     const policyCollection=db.collection('allPolicy');
+    const applicationCollection=db.collection("allApplication");
 
 
 
@@ -44,7 +45,11 @@ async function run() {
     res.send(result)
   })
 
-
+app.post('/allApplication',async(req,res)=>{
+    const application=req.body;
+    const result=await applicationCollection.insertOne(application)
+    res.send(result)
+})
 
 
 
