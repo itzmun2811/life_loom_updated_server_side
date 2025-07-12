@@ -3,6 +3,7 @@ const express=require('express');
 const cors=require('cors');
 dotenv.config();
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
+const e = require('express');
 const stripe = require('stripe')(process.env.PAYMENT_GATEWAY_KEY); 
 const app =express();
 const port=process.env.PORT || 3000;
@@ -23,6 +24,37 @@ const client = new MongoClient(uri, {
   }
 });
 
+app.post('/create-payment-intent', async (req, res) => {
+  try {
+    const { amount, currency, customerName, policyId, email } = req.body;
+
+    // Optional: Save initial payment log in DB here
+
+    const paymentIntent = await stripe.paymentIntents.create({
+      amount, // 💰 In cents (e.g., 500 = $5)
+      currency: currency || 'usd',
+      metadata: {
+        customerName,
+        policyId,
+        email,
+      },
+      automatic_payment_methods: { enabled: true },
+    });
+
+    res.send({
+      clientSecret: paymentIntent.client_secret,
+    });
+  } catch (err) {
+    console.error('Payment Intent Error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+
+
+
+
+
 async function run() {
   try {
 
@@ -30,6 +62,7 @@ async function run() {
     const policyCollection=db.collection('allPolicy');
     const applicationCollection=db.collection("allApplication");
     const newsLetterCollection=db.collection('subscribers');
+    const usersCollections =db.collection('users');
 
 
 
@@ -58,7 +91,26 @@ app.post('/subscribers',async(req,res)=>{
     res.send(result)
 })
 
+app.post('/users',async(req,res)=>{
+    const users= req.body;
+    const result =await usersCollections.insertOne(users);
+    res.send(result)
+})
+app.get('/users',async(req,res)=>{
+    
+    const result= await usersCollections.find().toArray();
+    res.send(result);
+})
 
+app.get('/myPolicies',async(req,res)=>{
+    const email=req.query.email;
+    if (!email) {
+      return res.status(400).json({ message: 'Email is required' });
+    }
+    const query = { email } ;
+    const result=await applicationCollection.find(query).toArray();
+    res.send(result)
+})
 
 
 
