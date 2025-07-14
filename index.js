@@ -91,25 +91,60 @@ app.post('/subscribers',async(req,res)=>{
     res.send(result)
 })
 
+
 app.post('/users',async(req,res)=>{
-    const users= req.body;
-    const result =await usersCollections.insertOne(users);
-    res.send(result)
+     const email= req.body.email; 
+    const userExists = await usersCollections.findOne({ email: req.body.email });
+     if(userExists){
+        return res.status(200).send({ message: 'already exists' });
+     }
+     else{
+     const user =req.body;
+     const result=await usersCollections.insertOne(user)
+     res.send(result);
+     }
+    
 })
 app.get('/users',async(req,res)=>{
-    
-    const result= await usersCollections.find().toArray();
-    res.send(result);
+    const result =await usersCollections.find().toArray();
+    res.send(result)
 })
-
+app.get('/users/:email/role',async(req,res)=>{
+    const email=req.params.email;
+   
+        if (!email) {
+      return res.status(400).send({ message: 'Email is required' });
+    }
+   const user=await usersCollections.findOne({email});
+   if(!user){
+   
+      return res.status(404).send({ message: 'unauthorized access' });
+ 
+   }
+   res.send({role: user.role || 'customer'})
+})
 app.get('/myPolicies',async(req,res)=>{
     const email=req.query.email;
     if (!email) {
-      return res.status(400).json({ message: 'Email is required' });
+      return res.status(400).send({ message: 'Email is required' });
     }
     const query = { email } ;
     const result=await applicationCollection.find(query).toArray();
     res.send(result)
+})
+ 
+app.get('/allApplication',async(req,res)=>{
+
+    const role=req.query.role;
+
+    if(role ==="admin"){
+    const result=await applicationCollection.find().toArray();
+    res.send(result)
+    }
+    else {
+    res.status(403).send({ message: 'Unauthorized' });
+  }
+   
 })
 
 
