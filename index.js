@@ -63,6 +63,7 @@ async function run() {
     const applicationCollection=db.collection("allApplication");
     const newsLetterCollection=db.collection('subscribers');
     const usersCollections =db.collection('users');
+    const agentCollections =db.collection('agents');
 
 
 
@@ -106,8 +107,18 @@ app.post('/users',async(req,res)=>{
     
 })
 app.get('/users',async(req,res)=>{
-    const result =await usersCollections.find().toArray();
+    const role=req.query.role;
+    if(role === "admin"){
+   const result =await usersCollections.find().toArray();
     res.send(result)
+    }
+    else{
+ 
+    res.status(403).send({ message: 'Unauthorized' });
+  
+    }
+    
+   
 })
 app.get('/users/:email/role',async(req,res)=>{
     const email=req.params.email;
@@ -139,6 +150,27 @@ app.get('/allApplication',async(req,res)=>{
 
     if(role ==="admin"){
     const result=await applicationCollection.find().toArray();
+    res.send(result)
+    }
+    else {
+    res.status(403).send({ message: 'Unauthorized' });
+  }
+   
+})
+
+app.post('/agentRequest',async(req,res)=>{
+   
+    const agents =req.body;
+    const result=await agentCollections.insertOne(agents);
+    res.send(result);
+
+})
+app.get('/agentRequest',async(req,res)=>{
+
+    const role=req.query.role;
+
+    if(role ==="admin"){
+    const result=await agentCollections.find().toArray();
     res.send(result)
     }
     else {
