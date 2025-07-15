@@ -64,6 +64,7 @@ async function run() {
     const newsLetterCollection=db.collection('subscribers');
     const usersCollections =db.collection('users');
     const agentCollections =db.collection('agents');
+    const blogCollections =db.collection('blogs');
 
 
 
@@ -178,8 +179,107 @@ app.get('/agentRequest',async(req,res)=>{
   }
    
 })
+//  app.patch('/agentRequest/approve/:email',async(req,res)=>{
+//      const email=req.params.email;
+//      const filter={email};
+//      const updateRequest={
+//         $set: {
+//             role:'agent'
+//         }
+//      }
+
+//      const result =await usersCollections.updateOne(filter,updateRequest)
+//      res.send(result)
+//  })
+
+app.patch('/agentRequest/approve/:email', async (req, res) => {
+  const email = req.params.email;
+  const agentData = await agentCollections.findOne({ email });
+
+  if (!agentData) {
+    return res.status(404).send({ message: 'Agent request not found' });
+  }
+
+  
+  const filter = { email };
+  const updateRequest = {
+    $set: {
+      role: 'agent',
+      experience: agentData.experience || '',
+      specialties: agentData.specialties || '',
+      photoURL: agentData.photo || ''
+    }
+  };
+
+  const result = await usersCollections.updateOne(filter, updateRequest);
+  res.send(result);
+});
 
 
+
+
+
+
+
+
+ app.patch('/agentRequest/demote/:email',async(req,res)=>{
+     const email=req.params.email;
+     const filter={email};
+     const updateRequest={
+        $set: {
+            role:'customer'
+        }
+     }
+
+     const result =await usersCollections.updateOne(filter,updateRequest)
+     res.send(result)
+ })
+app.delete('/agentRequest/:email',async(req,res)=>{
+    const email=req.params.email;
+    const filter={email};
+    const result =await agentCollections.deleteOne(filter);
+    res.send(result)
+})
+
+app.get('/agents',async(req,res)=>{
+   const result=await usersCollections.find({role:'agent'}).toArray();
+   res.send(result)
+})
+
+
+app.post('/blogs',async(req,res)=>{
+   const blogs=req.body;
+   const result= await blogCollections.insertOne(blogs);
+   res.send(result)
+})
+app.get('/blogs',async(req,res)=>{
+  const result=await blogCollections.find().toArray()
+  res.send(result)
+})
+
+app.get('/blogs/:id',async(req,res)=>{
+  const id=req.params.id;
+  const filter={
+  _id:new ObjectId(id)
+  }
+  const result=await blogCollections.findOne(filter);
+  res.send(result)
+
+})
+app.patch('/blogs/:id',async(req,res)=>{
+  const id=req.params.id;
+  const filter={
+  _id:new ObjectId(id)
+  }
+  const updateVisit ={
+    $inc: {
+    totalVisitCount: 1
+  }
+  }
+  const result=await blogCollections.updateOne(filter,updateVisit);
+  res.send(result)
+
+})
 
 
     // Connect the client to the server	(optional starting in v4.7)
