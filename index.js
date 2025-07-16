@@ -66,11 +66,31 @@ async function run() {
     const agentCollections =db.collection('agents');
     const blogCollections =db.collection('blogs');
 
-
+  app.post('/allPolicies',async(req,res)=>{
+    const policy =req.body;
+    const result=await policyCollection.insertOne(policy);
+    res.send(result)
+  })
 
   app.get('/allPolicies',async(req,res)=>{
-    const result =await policyCollection.find().toArray()
-    res.send(result)
+    // const result =await policyCollection.find().toArray()
+  const category = req.query.category;
+  const page = parseInt(req.query.page) || 1;
+  const limit = parseInt(req.query.limit) || 9;
+
+  const filter = category ? { category } : {};
+  const skip = (page - 1) * limit;
+
+  const total = await policyCollection.countDocuments(filter);
+  const policies = await policyCollection
+    .find(filter)
+    .skip(skip)
+    .limit(limit)
+    .toArray();
+
+  res.send({ total, policies });
+
+// res.send(result)
   })
   app.get('/allPolicies/:id',async(req,res)=>{
     const id= req.params.id
@@ -135,6 +155,31 @@ app.get('/users/:email/role',async(req,res)=>{
    }
    res.send({role: user.role || 'customer'})
 })
+
+app.patch('/users/promote/:id',async(req,res)=>{
+  const id=req.params.id;
+  const filter={_id: new ObjectId(id)};
+  const updatedDoc={
+    $set:{
+      role:"agent"
+    }
+  }
+  const result=await usersCollections.updateOne(filter,updatedDoc);
+  res.send(result)
+
+})
+app.patch('/users/demote/:id',async(req,res)=>{
+  const id=req.params.id;
+  const filter={_id: new ObjectId(id)};
+  const updatedDoc={
+    $set:{
+      role:"customer"
+    }
+  }
+  const result=await usersCollections.updateOne(filter,updatedDoc);
+  res.send(result)
+
+})
 app.get('/myPolicies',async(req,res)=>{
     const email=req.query.email;
     if (!email) {
@@ -159,6 +204,28 @@ app.get('/allApplication',async(req,res)=>{
    
 })
 
+
+
+
+app.patch('/assign-agent/:id', async (req, res) => {
+  const { agentId } = req.body; 
+  const id = req.params.id;
+  const filter ={
+    _id: new ObjectId(id)
+  }
+ const updateDoc = {
+      $set: {
+        agent: agentId,
+        status: 'Approved',
+      }}
+
+  const result = await applicationCollection.updateOne(filter, updateDoc)
+    res.send(result)
+ 
+});
+
+
+
 app.post('/agentRequest',async(req,res)=>{
    
     const agents =req.body;
@@ -179,18 +246,7 @@ app.get('/agentRequest',async(req,res)=>{
   }
    
 })
-//  app.patch('/agentRequest/approve/:email',async(req,res)=>{
-//      const email=req.params.email;
-//      const filter={email};
-//      const updateRequest={
-//         $set: {
-//             role:'agent'
-//         }
-//      }
 
-//      const result =await usersCollections.updateOne(filter,updateRequest)
-//      res.send(result)
-//  })
 
 app.patch('/agentRequest/approve/:email', async (req, res) => {
   const email = req.params.email;
@@ -257,6 +313,29 @@ app.get('/blogs',async(req,res)=>{
   res.send(result)
 })
 
+app.get('/blogsByEmail', async (req, res) => {
+  const email = req.query.email;
+  const role = req.query.role;
+
+  if (!email || !role) {
+    return res.status(400).json({ error: 'Email and role are required' });
+  }
+
+  if (role === 'agent') {
+    const result = await blogCollections.find({ authorEmail: email }).toArray();
+    return res.send(result);
+  }
+
+  if (role === 'admin') {
+    const result = await blogCollections.find().toArray();
+    return res.send(result);
+  }
+
+  return res.status(403).json({ error: 'Unauthorized role' });
+});
+  
+
+
 app.get('/blogs/:id',async(req,res)=>{
   const id=req.params.id;
   const filter={
@@ -280,7 +359,25 @@ app.patch('/blogs/:id',async(req,res)=>{
   res.send(result)
 
 })
-
+app.patch('/blogs/edit/:id',async(req,res)=>{
+   const id=req.params.id;
+  const filter={ _id:new ObjectId(id) }
+  const updatedData=req.body;
+  const updatedDoc={
+    $set:{
+      ...updatedData
+    }
+  
+  }
+  const result =await blogCollections.updateOne(filter,updatedDoc);
+  res.send(result)
+})
+app.delete('/blogs/:id',async(req,res)=>{
+             const id=req.params.id;
+             const filter={ _id:new ObjectId(id) }
+             const result=await blogCollections.deleteOne(filter);
+             res.send(result)
+})
 
     // Connect the client to the server	(optional starting in v4.7)
     await client.connect();
