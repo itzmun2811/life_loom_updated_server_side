@@ -65,6 +65,7 @@ async function run() {
     const usersCollections =db.collection('users');
     const agentCollections =db.collection('agents');
     const blogCollections =db.collection('blogs');
+    const reviewsCollection =db.collection('reviews');
 
   app.post('/allPolicies',async(req,res)=>{
     const policy =req.body;
@@ -72,25 +73,9 @@ async function run() {
     res.send(result)
   })
 
-  app.get('/allPolicies',async(req,res)=>{
-    // const result =await policyCollection.find().toArray()
-  const category = req.query.category;
-  const page = parseInt(req.query.page) || 1;
-  const limit = parseInt(req.query.limit) || 9;
-
-  const filter = category ? { category } : {};
-  const skip = (page - 1) * limit;
-
-  const total = await policyCollection.countDocuments(filter);
-  const policies = await policyCollection
-    .find(filter)
-    .skip(skip)
-    .limit(limit)
-    .toArray();
-
-  res.send({ total, policies });
-
-// res.send(result)
+  app.get('/getAllPolicy',async(req,res)=>{
+   const result =await policyCollection.find().toArray();
+   res.send(result)
   })
   app.get('/allPolicies/:id',async(req,res)=>{
     const id= req.params.id
@@ -217,6 +202,20 @@ app.patch('/assign-agent/:id', async (req, res) => {
       $set: {
         agent: agentId,
         status: 'Approved',
+      }}
+
+  const result = await applicationCollection.updateOne(filter, updateDoc)
+    res.send(result)
+ 
+});
+app.patch('/reject-application/:id', async (req, res) => {
+  const id = req.params.id;
+  const filter ={
+    _id: new ObjectId(id)
+  };
+ const updateDoc = {
+      $set: {
+        status: 'rejected',
       }}
 
   const result = await applicationCollection.updateOne(filter, updateDoc)
@@ -377,6 +376,16 @@ app.delete('/blogs/:id',async(req,res)=>{
              const filter={ _id:new ObjectId(id) }
              const result=await blogCollections.deleteOne(filter);
              res.send(result)
+})
+
+app.post('reviews',async(req,res)=>{
+  const reviews=req.body;
+  const result=await reviewsCollection.insertOne(reviews);
+  res.send(result)
+})
+app.get('reviews',async(req,res)=>{
+  const result=await reviewsCollection.find().toArray();
+  res.send(result)
 })
 
     // Connect the client to the server	(optional starting in v4.7)
