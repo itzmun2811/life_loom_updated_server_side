@@ -73,10 +73,62 @@ async function run() {
     res.send(result)
   })
 
-  app.get('/getAllPolicy',async(req,res)=>{
-   const result =await policyCollection.find().toArray();
-   res.send(result)
-  })
+  
+app.get('/getAllPolicy', async (req, res) => {
+  const search = req.query.search || '';
+  const category = req.query.category || '';
+  const page = parseInt(req.query.page) || 1;
+  const limit = 9;
+  const skip = (page - 1) * limit;
+
+  const query = {};
+
+  if (search) {
+    query.$or = [
+      { title: { $regex: search, $options: 'i' } },
+      { description: { $regex: search, $options: 'i' } },
+      { category: { $regex: search, $options: 'i' } },
+    ];
+  }
+
+  if (category) {
+    query.category = category;
+  }
+
+  const total = await policyCollection.countDocuments(query);
+  const policies = await policyCollection.find(query).skip(skip).limit(limit).toArray();
+
+  res.send({
+    policies,
+    totalPages: Math.ceil(total / limit),
+  });
+});
+app.get('/policy-categories', async (req, res) => {
+  const categories = await policyCollection.aggregate([
+  {
+    $group: {
+      _id: {
+        $trim: { input: "$category" } 
+      }
+    }
+  },
+  {
+    $sort: { _id: 1 }
+  }
+]).toArray();
+const cleanedCategories = categories.map(c => c._id);
+res.send(cleanedCategories)
+
+});
+
+
+
+
+
+
+
+
+
   app.get('/allPolicies/:id',async(req,res)=>{
     const id= req.params.id
     const query={
@@ -192,22 +244,42 @@ app.get('/allApplication',async(req,res)=>{
 
 
 
-app.patch('/assign-agent/:id', async (req, res) => {
-  const { agentId } = req.body; 
-  const id = req.params.id;
-  const filter ={
-    _id: new ObjectId(id)
-  }
- const updateDoc = {
-      $set: {
-        agent: agentId,
-        status: 'Approved',
-      }}
+// app.patch('/assign-agent/:id', async (req, res) => {
+//  const { agentEmail } = req.body;  
+//   const id = req.params.id;
 
-  const result = await applicationCollection.updateOne(filter, updateDoc)
-    res.send(result)
+//   const filter = { _id: new ObjectId(id) };
+
+//   const updateDoc = {
+//     $set: {
+//       agentEmail: agentEmail, 
+//       status: 'Approved',
+//     },
+//   };
+//   const result = await applicationCollection.updateOne(filter, updateDoc)
+//     res.send(result)
  
+// });
+
+
+
+
+app.patch('/assign-agent/:id', async (req, res) => {
+  const { agentEmail } = req.body; // ✅ Must match frontend
+  const id = req.params.id;
+
+  const filter = { _id: new ObjectId(id) };
+  const updateDoc = {
+    $set: {
+      agentEmail: agentEmail,
+      status: 'Approved', // optionally auto-approve on assignment
+    },
+  };
+
+  const result = await applicationCollection.updateOne(filter, updateDoc);
+  res.send(result);
 });
+
 app.patch('/reject-application/:id', async (req, res) => {
   const id = req.params.id;
   const filter ={
@@ -222,6 +294,19 @@ app.patch('/reject-application/:id', async (req, res) => {
     res.send(result)
  
 });
+
+
+app.get('/applications/assigned/:email', async (req, res) => {
+  const agentEmail = req.params.email;
+  const assignedApps = await applicationCollection
+    .find({ agentEmail })
+    .toArray(); // ✅
+  res.send(assignedApps);
+});
+
+
+
+
 
 
 
@@ -311,6 +396,16 @@ app.get('/blogs',async(req,res)=>{
   const result=await blogCollections.find().toArray()
   res.send(result)
 })
+app.get('/latestBlogs', async (req, res) => {
+  const limit = parseInt(req.query.limit) || 4;
+  const latestBlogs = await blogCollections
+    .find({})
+    .sort({ publishDate: -1 }) 
+    .limit(limit)
+    .toArray();
+  res.send(latestBlogs);
+});
+
 
 app.get('/blogsByEmail', async (req, res) => {
   const email = req.query.email;
@@ -378,13 +473,20 @@ app.delete('/blogs/:id',async(req,res)=>{
              res.send(result)
 })
 
-app.post('reviews',async(req,res)=>{
+app.post('/reviews',async(req,res)=>{
   const reviews=req.body;
   const result=await reviewsCollection.insertOne(reviews);
   res.send(result)
 })
-app.get('reviews',async(req,res)=>{
-  const result=await reviewsCollection.find().toArray();
+app.get('/reviews',async(req,res)=>{
+
+   const limit = parseInt(req.query.limit) || 5;
+  const result = await reviewsCollection
+    .find({})
+    .sort({ publishDate: -1 }) 
+    .limit(limit)
+    .toArray();
+  
   res.send(result)
 })
 
