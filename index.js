@@ -66,6 +66,7 @@ async function run() {
     const agentCollections =db.collection('agents');
     const blogCollections =db.collection('blogs');
     const reviewsCollection =db.collection('reviews');
+    const claimPolicyCollection =db.collection('claimPolicy');
 
   app.post('/allPolicies',async(req,res)=>{
     const policy =req.body;
@@ -226,6 +227,59 @@ app.get('/myPolicies',async(req,res)=>{
     const result=await applicationCollection.find(query).toArray();
     res.send(result)
 })
+app.get('/claimPolicy', async (req, res) => {
+  const email = req.query.email;
+  if (!email) {
+    return res.status(400).send({ message: 'Email is required' });
+  }
+
+  const query = {
+    email,
+    status: 'Approved' 
+  };
+
+  const result = await applicationCollection.find(query).toArray();
+  res.send(result);
+});
+ app.post('/allPolicyClaim',async(req,res)=>{
+   const claimPolicy=req.body;
+   const result =await claimPolicyCollection.insertOne(claimPolicy);
+   res.send(result)
+ })
+ 
+app.get('/policyClaims', async (req, res) => {
+
+  const agentEmail = req.query.agentEmail;
+
+  const query = {
+    status:'pending'
+  };
+
+  if (agentEmail) {
+    query.agentEmail = agentEmail;
+  }
+
+  const result = await claimPolicyCollection.find(query).toArray();
+  res.send(result);
+});
+app.get('/policyClaimsByUser', async (req, res) => {
+  const email = req.query.email;
+  const result = await claimPolicyCollection.find({ email }).toArray();
+  res.send(result);
+});
+app.patch('/policyClaims/:id',async(req,res)=>{
+  const id=req.params.id;
+  const filter={
+    _id: new ObjectId(id)
+  }
+  const updatedStatus={
+    $set:{
+      status:'approved'
+    }
+  }
+  const result=await claimPolicyCollection.updateOne(filter,updatedStatus);
+  res.send(result)
+})
  
 app.get('/allApplication',async(req,res)=>{
 
@@ -265,14 +319,14 @@ app.get('/allApplication',async(req,res)=>{
 
 
 app.patch('/assign-agent/:id', async (req, res) => {
-  const { agentEmail } = req.body; // ✅ Must match frontend
+  const { agentEmail } = req.body; 
   const id = req.params.id;
 
   const filter = { _id: new ObjectId(id) };
   const updateDoc = {
     $set: {
       agentEmail: agentEmail,
-      status: 'Approved', // optionally auto-approve on assignment
+
     },
   };
 
@@ -304,6 +358,34 @@ app.get('/applications/assigned/:email', async (req, res) => {
   res.send(assignedApps);
 });
 
+app.patch('/applications/status/:id', async (req, res) => {
+  const { status } = req.body;
+  const { id } = req.params;
+
+  const application = await applicationCollection.findOne({ _id: new ObjectId(id) });
+
+  await applicationCollection.updateOne(
+    { _id: new ObjectId(application.policyId)},
+    { $set: { status } }
+  );
+
+  if (status === 'Approved' && application?.policyId) {
+    await db.collection('policies').updateOne(
+      { _id: new ObjectId(application.policyId) },
+       [
+    {
+      $set: {
+        purchaseCount: {
+          $add: [{ $toInt: "$purchaseCount" }, 1]
+        }
+      }
+    }
+  ]
+    );
+  }
+
+  res.send({ message: 'Status updated' });
+});
 
 
 
