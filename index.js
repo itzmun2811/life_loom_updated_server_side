@@ -3,7 +3,7 @@ const express=require('express');
 const cors=require('cors');
 dotenv.config();
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
-const e = require('express');
+const jwt =require('jsonwebtoken')
 const stripe = require('stripe')(process.env.PAYMENT_GATEWAY_KEY); 
 const app =express();
 const port=process.env.PORT || 3000;
@@ -24,31 +24,23 @@ const client = new MongoClient(uri, {
   }
 });
 
-app.post('/create-payment-intent', async (req, res) => {
-  try {
-    const { amount, currency, customerName, policyId, email } = req.body;
-
-    // Optional: Save initial payment log in DB here
-
-    const paymentIntent = await stripe.paymentIntents.create({
-      amount, // 💰 In cents (e.g., 500 = $5)
-      currency: currency || 'usd',
-      metadata: {
-        customerName,
-        policyId,
-        email,
-      },
-      automatic_payment_methods: { enabled: true },
-    });
-
-    res.send({
-      clientSecret: paymentIntent.client_secret,
-    });
-  } catch (err) {
-    console.error('Payment Intent Error:', err);
-    res.status(500).json({ error: err.message });
+const verifyJWT =(req,res,next)=>{
+  const token =req?.headers?.authorization?.split(' ')[1];
+  if(!token){
+    return res.status(401).send({message:"unauthorized access"})
   }
-});
+  jwt.verify(token,process.env.JWT_SECRET_KEY,(err,decoded)=>{
+    if(err){
+      console.log(err)
+      return res.status(401).send({message:"Unauthorized access"})
+    }
+    req.tokenEmail=decoded.email
+    next()
+  })
+}
+
+
+
 
 
 
@@ -67,6 +59,16 @@ async function run() {
     const blogCollections =db.collection('blogs');
     const reviewsCollection =db.collection('reviews');
     const claimPolicyCollection =db.collection('claimPolicy');
+
+    app.post('/jwt',(req,res)=>{
+      const user ={email:req.body.email};
+      console.log(user);
+
+     const token=jwt.sign(user,process.env.JWT_SECRET_KEY,{
+      expiresIn:'7d',
+     })
+      res.send({token:token,message:'jwt created successfully'})
+    })
 
   app.post('/allPolicies',async(req,res)=>{
     const policy =req.body;
@@ -124,6 +126,15 @@ res.send(cleanedCategories)
 
 
 
+app.get('/popularPolicies', async (req, res) => {
+  
+const policies = await policyCollection.find({}).sort({ purchaseCount: -1 })
+      .limit(6)
+      .toArray();
+
+res.send(policies)
+
+});
 
 
 
@@ -152,19 +163,32 @@ app.post('/subscribers',async(req,res)=>{
 })
 
 
-app.post('/users',async(req,res)=>{
-     const email= req.body.email; 
-    const userExists = await usersCollections.findOne({ email: req.body.email });
-     if(userExists){
-        return res.status(200).send({ message: 'already exists' });
-     }
-     else{
-     const user =req.body;
-     const result=await usersCollections.insertOne(user)
-     res.send(result);
-     }
+app.post('/users', async (req, res) => {
+  const email = req.body.email;
+  const userExists = await usersCollections.findOne({ email: email });
+
+  if (userExists) {
+    // ✅ FIXED: updateOne must use { email: email } as the filter, not just email
+    const result = await usersCollections.updateOne(
+      { email: email },
+      {
+        $set: { last_log_in: new Date().toISOString() },
+      }
+    );
+    return res.send(result);
+  } else {
+    const user = req.body;
+    const result = await usersCollections.insertOne(user);
+    res.send(result);
+  }
+});
+
+   
+     
     
-})
+      
+
+    
 app.get('/users',async(req,res)=>{
     const role=req.query.role;
     if(role === "admin"){
@@ -179,6 +203,7 @@ app.get('/users',async(req,res)=>{
     
    
 })
+
 app.get('/users/:email/role',async(req,res)=>{
     const email=req.params.email;
    
@@ -294,26 +319,87 @@ app.get('/allApplication',async(req,res)=>{
   }
    
 })
+app.get('/policy/:id', async (req, res) => {
+  const { id } = req.params;
+
+  try {
+    const policy = await applicationCollection.findOne({ _id: new ObjectId(id) });
+    if (!policy) {
+      return res.status(404).send({ message: 'Policy not found' });
+    }
+    res.send(policy);
+  } catch (err) {
+    res.status(500).send({ error: err.message });
+  }
+});
+app.patch('/policy-paid/:id', async (req, res) => {
+  const policyId = req.params.id;
+  const { transactionId } = req.body;
+
+  try {
+    const result = await applicationCollection.updateOne(
+      { _id: new ObjectId(policyId) },
+      {
+        $set: {
+          paymentStatus: 'paid',
+          transactionId,
+          paidAt: new Date(),
+        },
+      }
+    );
+
+    if (result.modifiedCount > 0) {
+      res.send({ success: true, message: 'Payment successful and policy updated.' });
+    } else {
+      res.status(400).send({ success: false, message: 'Policy not updated.' });
+    }
+  } catch (err) {
+    res.status(500).send({ error: err.message });
+  }
+});
+
+app.post('/create-payment-intent', async (req, res) => {
+  const { amount } = req.body;
+
+  try {
+    const paymentIntent = await stripe.paymentIntents.create({
+      amount: amount * 100, // Stripe expects amount in cents
+      currency: currency || 'usd',
+      payment_method_types: ['card'],
+    });
+
+    res.send({
+      clientSecret: paymentIntent.client_secret,
+    });
+  } catch (err) {
+    res.status(500).send({ error: err.message });
+  }
+});
+
+app.patch('/applications/status/:id', async (req, res) => {
+  const { id } = req.params;
+  const { status } = req.body;
 
 
+    const result = await applicationCollection.updateOne(
+      { _id: new ObjectId(id) },
+      { $set: { status } }
+    );
+    res.send(result)
+});
 
+app.patch('/policies/increase/:id', async (req, res) => {
+  const { id } = req.params;
 
-// app.patch('/assign-agent/:id', async (req, res) => {
-//  const { agentEmail } = req.body;  
-//   const id = req.params.id;
-
-//   const filter = { _id: new ObjectId(id) };
-
-//   const updateDoc = {
-//     $set: {
-//       agentEmail: agentEmail, 
-//       status: 'Approved',
-//     },
-//   };
-//   const result = await applicationCollection.updateOne(filter, updateDoc)
-//     res.send(result)
  
-// });
+    const result = await policyCollection.updateOne(
+      { _id: new ObjectId(id) },
+      { $inc: { purchaseCount: 1 } })
+     
+   res.send(result)
+   
+});
+
 
 
 
@@ -334,19 +420,16 @@ app.patch('/assign-agent/:id', async (req, res) => {
   res.send(result);
 });
 
-app.patch('/reject-application/:id', async (req, res) => {
-  const id = req.params.id;
-  const filter ={
-    _id: new ObjectId(id)
-  };
- const updateDoc = {
-      $set: {
-        status: 'rejected',
-      }}
 
-  const result = await applicationCollection.updateOne(filter, updateDoc)
-    res.send(result)
- 
+
+app.patch('/reject-application/:id', async (req, res) => {
+  const { id } = req.params;
+  const { feedback } = req.body;
+  const result = await applicationCollection.updateOne(
+    { _id: new ObjectId(id) },
+    { $set: { status: 'Rejected', rejectionFeedback: feedback } }
+  );
+  res.send(result);
 });
 
 
@@ -354,7 +437,7 @@ app.get('/applications/assigned/:email', async (req, res) => {
   const agentEmail = req.params.email;
   const assignedApps = await applicationCollection
     .find({ agentEmail })
-    .toArray(); // ✅
+    .toArray(); 
   res.send(assignedApps);
 });
 
@@ -412,6 +495,11 @@ app.get('/agentRequest',async(req,res)=>{
   }
    
 })
+app.get('/agentRequestByEmail/:email', async (req, res) => {
+  const email = req.params.email;
+  const result = await agentCollections.findOne({ email });
+  res.send(result);
+});
 
 
 app.patch('/agentRequest/approve/:email', async (req, res) => {
@@ -429,7 +517,8 @@ app.patch('/agentRequest/approve/:email', async (req, res) => {
       role: 'agent',
       experience: agentData.experience || '',
       specialties: agentData.specialties || '',
-      photoURL: agentData.photo || ''
+      photoURL: agentData.photo || '',
+      status:"approved"
     }
   };
 
@@ -456,12 +545,29 @@ app.patch('/agentRequest/approve/:email', async (req, res) => {
      const result =await usersCollections.updateOne(filter,updateRequest)
      res.send(result)
  })
-app.delete('/agentRequest/:email',async(req,res)=>{
-    const email=req.params.email;
-    const filter={email};
-    const result =await agentCollections.deleteOne(filter);
-    res.send(result)
-})
+ app.patch('/agentRequest/reject/:email', async (req, res) => {
+  const email = req.params.email;
+  const { feedback } = req.body;
+
+  const result = await agentCollections.updateOne(
+    { email },
+    {
+      $set: {
+        status: 'Rejected',
+        rejectionFeedback: feedback,
+      },
+    }
+  );
+
+  res.send(result);
+});
+
+// app.delete('/agentRequest/:email',async(req,res)=>{
+//     const email=req.params.email;
+//     const filter={email};
+//     const result =await agentCollections.deleteOne(filter);
+//     res.send(result)
+// })
 
 app.get('/agents',async(req,res)=>{
    const result=await usersCollections.find({role:'agent'}).toArray();
@@ -595,26 +701,6 @@ run().catch(console.dir);
 app.get('/',(req,res)=>{
     res.send('assignment 12 is cooking')
 })
-app.post('/create-payment-intent', async (req, res) => {
-  const { amount } = req.body; // amount in cents (e.g. 1000 = $10.00)
-
-  try {
-    const paymentIntent = await stripe.paymentIntents.create({
-      amount: amount,
-      currency: 'usd',
-      payment_method_types: ['card'],
-    });
-
-    res.send({
-      clientSecret: paymentIntent.client_secret,
-    });
-  } catch (err) {
-    console.error(err);
-    res.status(500).send({ error: err.message });
-  }
-});
-
-
 
 app.listen(port,()=>{
     console.log(`server is running at ${port}`)
