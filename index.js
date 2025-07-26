@@ -8,7 +8,6 @@ const stripe = require('stripe')(process.env.PAYMENT_GATEWAY_KEY);
 const app =express();
 const port=process.env.PORT || 3000;
 
-
 app.use(cors())
 app.use(express.json())
 
@@ -26,25 +25,25 @@ const client = new MongoClient(uri, {
 
 const verifyJWT =(req,res,next)=>{
   const token =req?.headers?.authorization?.split(' ')[1];
+  console.log("hellooo tokennn",token)
   if(!token){
-    return res.status(401).send({message:"unauthorized access"})
+    return res.status(401).send({message:"unauthorized access!!"})
   }
   jwt.verify(token,process.env.JWT_SECRET_KEY,(err,decoded)=>{
     if(err){
       console.log(err)
-      return res.status(401).send({message:"Unauthorized access"})
+      return res.status(403).send({message:"forbidden access"})
     }
-    req.tokenEmail=decoded.email
+   
+    console.log('Decoded JWT,,,,,,:', decoded); 
+    req.tokenEmail = decoded.email;
     next()
-  })
+
+   
+  }
+
+)
 }
-
-
-
-
-
-
-
 
 
 async function run() {
@@ -60,6 +59,77 @@ async function run() {
     const reviewsCollection =db.collection('reviews');
     const claimPolicyCollection =db.collection('claimPolicy');
 
+const verifyAdmin = async (req, res, next) => {
+  const email = req.tokenEmail; 
+
+  try {
+    const user = await usersCollections.findOne({ email });
+
+    if (!user) return res.status(404).send({ message: 'User not found' });
+
+    if (user.role !== 'admin') {
+      return res.status(403).send({ message: 'Forbidden: Admins only.....' });
+    }
+
+    next();
+  } catch (error) {
+    res.status(500).send({ message: 'Server error' });
+  }
+};
+
+const verifyAgent = async (req, res, next) => {
+  const email = req.tokenEmail;
+
+  if (!email) {
+    return res.status(401).send({ message: 'Unauthorized: No email found in token' });
+  }
+
+  try {
+    const user = await usersCollections.findOne({ email });
+
+    if (!user) {
+      return res.status(404).send({ message: 'User not found' });
+    }
+
+    if (user.role !== 'agent') {
+      return res.status(403).send({ message: 'Forbidden: Agents only.....' });
+    }
+
+    next(); // ✅ Agent verified
+  } catch (err) {
+    console.error('Agent verification error:', err);
+    return res.status(500).send({ message: 'Server error' });
+  }
+};
+
+
+const verifyAdminOrAgent = async (req, res, next) => {
+  const email = req.tokenEmail;
+
+  if (!email) {
+    return res.status(401).send({ message: 'Unauthorized: No email in token' });
+  }
+
+  try {
+    const user = await usersCollections.findOne({ email });
+
+    if (!user) {
+      return res.status(404).send({ message: 'User not found' });
+    }
+
+    if (user.role === 'admin' || user.role === 'agent') {
+      return next(); 
+    } else {
+      return res.status(403).send({ message: 'Forbidden: Admin or Agent only' });
+    }
+  } catch (err) {
+    console.error('Role verification error:', err);
+    return res.status(500).send({ message: 'Server error' });
+  }
+};
+
+
+
     app.post('/jwt',(req,res)=>{
       const user ={email:req.body.email};
       console.log(user);
@@ -70,7 +140,7 @@ async function run() {
       res.send({token:token,message:'jwt created successfully'})
     })
 
-  app.post('/allPolicies',async(req,res)=>{
+  app.post('/allPolicies',verifyJWT,verifyAdmin,async(req,res)=>{
     const policy =req.body;
     const result=await policyCollection.insertOne(policy);
     res.send(result)
@@ -106,6 +176,7 @@ app.get('/getAllPolicy', async (req, res) => {
     totalPages: Math.ceil(total / limit),
   });
 });
+
 app.get('/policy-categories', async (req, res) => {
   const categories = await policyCollection.aggregate([
   {
@@ -124,8 +195,6 @@ res.send(cleanedCategories)
 
 });
 
-
-
 app.get('/popularPolicies', async (req, res) => {
   
 const policies = await policyCollection.find({}).sort({ purchaseCount: -1 })
@@ -137,10 +206,6 @@ res.send(policies)
 });
 
 
-
-
-
-
   app.get('/allPolicies/:id',async(req,res)=>{
     const id= req.params.id
     const query={
@@ -149,6 +214,88 @@ res.send(policies)
     const result =await policyCollection.findOne(query)
     res.send(result)
   })
+
+
+app.get('/allPolicyByAdmin',verifyJWT,verifyAdmin, async (req, res) => {
+  const tokenEmail = req.tokenEmail;  
+  console.log("token",tokenEmail)  
+  const queryEmail = req.query.email; 
+  console.log("query",queryEmail)       
+
+  if (!tokenEmail || !queryEmail) {
+    return res.status(400).json({ error: 'Email is required' });
+  }
+
+
+  if (tokenEmail !== queryEmail) {
+    return res.status(403).json({ error: 'Forbidden: Email mismatch' });
+  }
+
+
+  const user = await usersCollections.findOne({ email: queryEmail });
+  console.log(user)
+
+  if (!user || user.role !== 'admin') {
+    return res.status(403).json({ error: 'Access denied. Admins only.' });
+  }
+
+
+  const policies = await policyCollection.find().toArray();
+  res.send(policies);
+});
+
+app.put('/policy/:id',verifyJWT,verifyAdmin, async (req, res) => {
+  
+    const id = req.params.id;
+    const updateData = req.body;
+   const result = await policyCollection.updateOne(
+      { _id: new ObjectId(id) },
+      { $set: updateData }
+    );
+
+    res.send(result);
+  
+});
+
+
+app.delete('/policy/:id',verifyJWT,verifyAdmin, async (req, res) => {
+
+    const id = req.params.id;
+   const result = await policyCollection.deleteOne({ _id: new ObjectId(id) });
+  res.send(result)
+   
+
+});
+
+app.get('/transactions',verifyJWT,verifyAdmin, async (req, res) => {
+  try {
+    const applications = await applicationCollection.find({
+      paymentStatus: 'paid',
+      status: 'Approved',
+      transactionId: { $exists: true },
+    }).toArray();
+
+    const transactions = applications.map((app) => ({
+      _id: app._id,
+      transactionId: app.transactionId,
+      customerEmail: app.email,
+      policyName: app.name,
+      amount: app.monthlyPremium || app.annualPremium || 0,
+      date: new Date(app.paidAt),
+      status: 'Success',
+    }));
+
+    res.json(transactions);
+  } catch (error) {
+    console.error('Error fetching transactions:', error);
+    res.status(500).json({ message: 'Failed to fetch transactions' });
+  }
+});
+
+
+
+
+
 
 app.post('/allApplication',async(req,res)=>{
     const application=req.body;
@@ -168,7 +315,7 @@ app.post('/users', async (req, res) => {
   const userExists = await usersCollections.findOne({ email: email });
 
   if (userExists) {
-    // ✅ FIXED: updateOne must use { email: email } as the filter, not just email
+
     const result = await usersCollections.updateOne(
       { email: email },
       {
@@ -183,13 +330,8 @@ app.post('/users', async (req, res) => {
   }
 });
 
-   
-     
     
-      
-
-    
-app.get('/users',async(req,res)=>{
+app.get('/users',verifyJWT,verifyAdmin,async(req,res)=>{
     const role=req.query.role;
     if(role === "admin"){
    const result =await usersCollections.find().toArray();
@@ -219,7 +361,29 @@ app.get('/users/:email/role',async(req,res)=>{
    res.send({role: user.role || 'customer'})
 })
 
-app.patch('/users/promote/:id',async(req,res)=>{
+app.patch('/users/:email',verifyJWT, async (req, res) => {
+  const { email } = req.params;
+  const { displayName, photoURL } = req.body;
+
+  const updatedDoc={
+        $set: {
+          displayName,
+          photoURL,
+        },
+      }
+const updatedUser = await usersCollections.updateOne(
+      { email },
+      updatedDoc
+    
+    );
+    res.send(updatedUser)
+
+  
+
+});
+
+
+app.patch('/users/promote/:id',verifyJWT,verifyAdmin,async(req,res)=>{
   const id=req.params.id;
   const filter={_id: new ObjectId(id)};
   const updatedDoc={
@@ -231,7 +395,7 @@ app.patch('/users/promote/:id',async(req,res)=>{
   res.send(result)
 
 })
-app.patch('/users/demote/:id',async(req,res)=>{
+app.patch('/users/demote/:id',verifyJWT,verifyAdmin,async(req,res)=>{
   const id=req.params.id;
   const filter={_id: new ObjectId(id)};
   const updatedDoc={
@@ -243,7 +407,7 @@ app.patch('/users/demote/:id',async(req,res)=>{
   res.send(result)
 
 })
-app.get('/myPolicies',async(req,res)=>{
+app.get('/myPolicies',verifyJWT,async(req,res)=>{
     const email=req.query.email;
     if (!email) {
       return res.status(400).send({ message: 'Email is required' });
@@ -252,7 +416,7 @@ app.get('/myPolicies',async(req,res)=>{
     const result=await applicationCollection.find(query).toArray();
     res.send(result)
 })
-app.get('/claimPolicy', async (req, res) => {
+app.get('/claimPolicy',verifyJWT, async (req, res) => {
   const email = req.query.email;
   if (!email) {
     return res.status(400).send({ message: 'Email is required' });
@@ -266,13 +430,13 @@ app.get('/claimPolicy', async (req, res) => {
   const result = await applicationCollection.find(query).toArray();
   res.send(result);
 });
- app.post('/allPolicyClaim',async(req,res)=>{
+ app.post('/allPolicyClaim',verifyJWT,async(req,res)=>{
    const claimPolicy=req.body;
    const result =await claimPolicyCollection.insertOne(claimPolicy);
    res.send(result)
  })
  
-app.get('/policyClaims', async (req, res) => {
+app.get('/policyClaims',verifyJWT,verifyAgent, async (req, res) => {
 
   const agentEmail = req.query.agentEmail;
 
@@ -287,12 +451,12 @@ app.get('/policyClaims', async (req, res) => {
   const result = await claimPolicyCollection.find(query).toArray();
   res.send(result);
 });
-app.get('/policyClaimsByUser', async (req, res) => {
+app.get('/policyClaimsByUser',verifyJWT, async (req, res) => {
   const email = req.query.email;
   const result = await claimPolicyCollection.find({ email }).toArray();
   res.send(result);
 });
-app.patch('/policyClaims/:id',async(req,res)=>{
+app.patch('/policyClaims/:id',verifyJWT,verifyAgent,async(req,res)=>{
   const id=req.params.id;
   const filter={
     _id: new ObjectId(id)
@@ -306,7 +470,7 @@ app.patch('/policyClaims/:id',async(req,res)=>{
   res.send(result)
 })
  
-app.get('/allApplication',async(req,res)=>{
+app.get('/allApplication',verifyJWT,verifyAdmin,async(req,res)=>{
 
     const role=req.query.role;
 
@@ -332,7 +496,7 @@ app.get('/policy/:id', async (req, res) => {
     res.status(500).send({ error: err.message });
   }
 });
-app.patch('/policy-paid/:id', async (req, res) => {
+app.patch('/policy-paid/:id',verifyJWT, async (req, res) => {
   const policyId = req.params.id;
   const { transactionId } = req.body;
 
@@ -358,13 +522,21 @@ app.patch('/policy-paid/:id', async (req, res) => {
   }
 });
 
-app.post('/create-payment-intent', async (req, res) => {
+
+
+
+
+app.post('/create-payment-intent',verifyJWT, async (req, res) => {
   const { amount } = req.body;
 
   try {
+    if (!amount || isNaN(amount)) {
+      return res.status(400).send({ error: 'Invalid amount' });
+    }
+
     const paymentIntent = await stripe.paymentIntents.create({
-      amount: amount * 100, // Stripe expects amount in cents
-      currency: currency || 'usd',
+      amount: Math.round(amount * 100), // amount in cents
+      currency: 'usd',
       payment_method_types: ['card'],
     });
 
@@ -372,9 +544,11 @@ app.post('/create-payment-intent', async (req, res) => {
       clientSecret: paymentIntent.client_secret,
     });
   } catch (err) {
+    console.error('Stripe error:', err.message);
     res.status(500).send({ error: err.message });
   }
 });
+
 
 app.patch('/applications/status/:id', async (req, res) => {
   const { id } = req.params;
@@ -404,7 +578,7 @@ app.patch('/policies/increase/:id', async (req, res) => {
 
 
 
-app.patch('/assign-agent/:id', async (req, res) => {
+app.patch('/assign-agent/:id',verifyJWT,verifyAdmin, async (req, res) => {
   const { agentEmail } = req.body; 
   const id = req.params.id;
 
@@ -422,7 +596,7 @@ app.patch('/assign-agent/:id', async (req, res) => {
 
 
 
-app.patch('/reject-application/:id', async (req, res) => {
+app.patch('/reject-application/:id',verifyJWT,verifyAdmin, async (req, res) => {
   const { id } = req.params;
   const { feedback } = req.body;
   const result = await applicationCollection.updateOne(
@@ -433,7 +607,7 @@ app.patch('/reject-application/:id', async (req, res) => {
 });
 
 
-app.get('/applications/assigned/:email', async (req, res) => {
+app.get('/applications/assigned/:email',verifyJWT,verifyAgent, async (req, res) => {
   const agentEmail = req.params.email;
   const assignedApps = await applicationCollection
     .find({ agentEmail })
@@ -441,7 +615,7 @@ app.get('/applications/assigned/:email', async (req, res) => {
   res.send(assignedApps);
 });
 
-app.patch('/applications/status/:id', async (req, res) => {
+app.patch('/applications/status/:id',verifyJWT,verifyAgent, async (req, res) => {
   const { status } = req.body;
   const { id } = req.params;
 
@@ -471,18 +645,14 @@ app.patch('/applications/status/:id', async (req, res) => {
 });
 
 
-
-
-
-
-app.post('/agentRequest',async(req,res)=>{
+app.post('/agentRequest',verifyJWT,async(req,res)=>{
    
     const agents =req.body;
     const result=await agentCollections.insertOne(agents);
     res.send(result);
 
 })
-app.get('/agentRequest',async(req,res)=>{
+app.get('/agentRequest',verifyJWT,verifyAdmin,async(req,res)=>{
 
     const role=req.query.role;
 
@@ -495,14 +665,13 @@ app.get('/agentRequest',async(req,res)=>{
   }
    
 })
-app.get('/agentRequestByEmail/:email', async (req, res) => {
+app.get('/agentRequestByEmail/:email',verifyJWT,verifyAgent, async (req, res) => {
   const email = req.params.email;
   const result = await agentCollections.findOne({ email });
   res.send(result);
 });
 
-
-app.patch('/agentRequest/approve/:email', async (req, res) => {
+app.patch('/agentRequest/approve/:email',verifyJWT,verifyAdmin, async (req, res) => {
   const email = req.params.email;
   const agentData = await agentCollections.findOne({ email });
 
@@ -526,14 +695,7 @@ app.patch('/agentRequest/approve/:email', async (req, res) => {
   res.send(result);
 });
 
-
-
-
-
-
-
-
- app.patch('/agentRequest/demote/:email',async(req,res)=>{
+app.patch('/agentRequest/demote/:email',verifyJWT,verifyAdmin,async(req,res)=>{
      const email=req.params.email;
      const filter={email};
      const updateRequest={
@@ -545,7 +707,7 @@ app.patch('/agentRequest/approve/:email', async (req, res) => {
      const result =await usersCollections.updateOne(filter,updateRequest)
      res.send(result)
  })
- app.patch('/agentRequest/reject/:email', async (req, res) => {
+ app.patch('/agentRequest/reject/:email',verifyJWT,verifyAdmin, async (req, res) => {
   const email = req.params.email;
   const { feedback } = req.body;
 
@@ -562,20 +724,21 @@ app.patch('/agentRequest/approve/:email', async (req, res) => {
   res.send(result);
 });
 
-// app.delete('/agentRequest/:email',async(req,res)=>{
-//     const email=req.params.email;
-//     const filter={email};
-//     const result =await agentCollections.deleteOne(filter);
-//     res.send(result)
-// })
 
-app.get('/agents',async(req,res)=>{
+ app.get('/agentsThree',async(req,res)=>{
+  const result= await usersCollections.find({ role: 'agent' }) 
+      .limit(3)
+      .toArray();
+      res.send(result)
+ })
+
+app.get('/agents',verifyJWT,verifyAdmin,async(req,res)=>{
    const result=await usersCollections.find({role:'agent'}).toArray();
    res.send(result)
 })
 
 
-app.post('/blogs',async(req,res)=>{
+app.post('/blogs',verifyJWT,verifyAdminOrAgent,async(req,res)=>{
    const blogs=req.body;
    const result= await blogCollections.insertOne(blogs);
    res.send(result)
@@ -595,7 +758,7 @@ app.get('/latestBlogs', async (req, res) => {
 });
 
 
-app.get('/blogsByEmail', async (req, res) => {
+app.get('/blogsByEmail',verifyJWT,verifyAdminOrAgent, async (req, res) => {
   const email = req.query.email;
   const role = req.query.role;
 
@@ -616,8 +779,6 @@ app.get('/blogsByEmail', async (req, res) => {
   return res.status(403).json({ error: 'Unauthorized role' });
 });
   
-
-
 app.get('/blogs/:id',async(req,res)=>{
   const id=req.params.id;
   const filter={
@@ -641,7 +802,7 @@ app.patch('/blogs/:id',async(req,res)=>{
   res.send(result)
 
 })
-app.patch('/blogs/edit/:id',async(req,res)=>{
+app.patch('/blogs/edit/:id',verifyJWT,verifyAdminOrAgent,async(req,res)=>{
    const id=req.params.id;
   const filter={ _id:new ObjectId(id) }
   const updatedData=req.body;
@@ -654,14 +815,14 @@ app.patch('/blogs/edit/:id',async(req,res)=>{
   const result =await blogCollections.updateOne(filter,updatedDoc);
   res.send(result)
 })
-app.delete('/blogs/:id',async(req,res)=>{
+app.delete('/blogs/:id',verifyJWT,verifyAdminOrAgent,async(req,res)=>{
              const id=req.params.id;
              const filter={ _id:new ObjectId(id) }
              const result=await blogCollections.deleteOne(filter);
              res.send(result)
 })
 
-app.post('/reviews',async(req,res)=>{
+app.post('/reviews',verifyJWT,async(req,res)=>{
   const reviews=req.body;
   const result=await reviewsCollection.insertOne(reviews);
   res.send(result)
