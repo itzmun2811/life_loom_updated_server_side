@@ -159,6 +159,7 @@ app.get('/getAllPolicy', async (req, res) => {
   const search = req.query.search || '';
   const category = req.query.category || '';
   const page = parseInt(req.query.page) || 1;
+  const sort = req.query.sort || ''; 
   const limit = 9;
   const skip = (page - 1) * limit;
 
@@ -176,14 +177,24 @@ app.get('/getAllPolicy', async (req, res) => {
     query.category = category;
   }
 
+  let sortOption = {};
+  if (sort === 'priceAsc') sortOption = { premiumRate: 1 };
+  else if (sort === 'priceDesc') sortOption = { premiumRate: -1 };
+
   const total = await policyCollection.countDocuments(query);
-  const policies = await policyCollection.find(query).skip(skip).limit(limit).toArray();
+  const policies = await policyCollection
+    .find(query)
+    .sort(sortOption) 
+    .skip(skip)
+    .limit(limit)
+    .toArray();
 
   res.send({
     policies,
     totalPages: Math.ceil(total / limit),
   });
 });
+
 
 app.get('/policy-categories', async (req, res) => {
   const categories = await policyCollection.aggregate([
@@ -937,21 +948,22 @@ app.get('/reviews',async(req,res)=>{
 })
 app.get("/dashboard-overview", async (req, res) => {
   try {
-    const totalUsers = await usersCollections.countDocuments();
+    const totalUsers = await usersCollections.countDocuments({ role: "customer" });
     const totalPolicies = await policyCollection.countDocuments();
     const totalClaims = await claimPolicyCollection.countDocuments();
-    const totalAgents = await agentCollections.countDocuments();
+    const totalAgents = await agentCollections.countDocuments({ status: "approved" });
 
-    const policyDistribution = await policiesCol.aggregate([
-      { $group: { _id: "$category", value: { $sum: 1 } } },
+    // Policy Distribution
+    const policyDistribution = await policyCollection.aggregate([
+      { $group: { _id: "$category", value: { $sum: "$purchaseCount" } } },
       { $project: { name: "$_id", value: 1, _id: 0 } }
     ]).toArray();
 
-    // Example: claims per month
-    const claimsPerMonth = await claimsCol.aggregate([
+    // Claims per month (use submitted_At)
+    const claimsPerMonth = await claimPolicyCollection.aggregate([
       {
         $group: {
-          _id: { $month: "$createdAt" },
+          _id: { $month: "$submitted_At" },
           claims: { $sum: 1 }
         }
       },
@@ -960,20 +972,17 @@ app.get("/dashboard-overview", async (req, res) => {
     ]).toArray();
 
     res.json({
-      stats: {
-        totalUsers,
-        totalPolicies,
-        totalClaims,
-        totalAgents,
-      },
+      stats: { totalUsers, totalPolicies, totalClaims, totalAgents },
       policyDistribution,
       claimsPerMonth,
     });
+
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Server error" });
   }
 });
+
 
     // Connect the client to the server	(optional starting in v4.7)
     // await client.connect();
