@@ -6,7 +6,6 @@ const cors=require('cors');
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 const jwt =require('jsonwebtoken')
 const stripe = require('stripe')(process.env.PAYMENT_GATEWAY_KEY); 
-console.log(process.env.PAYMENT_GATEWAY_KEY)
 const app =express();
 const port=process.env.PORT || 3000;
 
@@ -76,7 +75,7 @@ app.post('/jwt', async (req, res) => {
   const { email } = req.body;
 
   try {
-    const user = await usersCollections.findOne({ email }); // Get user with role
+    const user = await usersCollections.findOne({ email }); 
 
     if (!user) {
       return res.status(404).send({ message: 'User not found' });
@@ -85,7 +84,7 @@ app.post('/jwt', async (req, res) => {
     const token = jwt.sign(
       {
         email: user.email,
-        role: user.role, // ✅ Include role
+        role: user.role, 
       },
       process.env.JWT_SECRET_KEY,
       {
@@ -100,30 +99,7 @@ app.post('/jwt', async (req, res) => {
   }
 });
 
-
-
-
-// const verifyAdmin = async (req, res, next) => {
-//   const email = req.tokenEmail; 
-
-
-//   try {
-//     const user = await usersCollections.findOne({ email });
-
-//     if (!user) return res.status(404).send({ message: 'User not found' });
-
-//     if (user.role !== 'admin') {
-//       return res.status(403).send({ message: 'Forbidden: Admins only.....' });
-//     }
-
-//     next();
-//   } catch (error) {
-//     res.status(500).send({ message: 'Server error' });
-//   }
-// };
 const verifyAdmin = (req, res, next) => {
-
-  console.log('req.user in verifyAdmin:', req.user); // 🔍 Debug log
 
   if (!req.user || req.user.role !== 'admin') {
     return res.status(403).send({ message: 'Forbidden: Admins only' });
@@ -134,30 +110,7 @@ const verifyAdmin = (req, res, next) => {
 
 
 
-// const verifyAgent = async (req, res, next) => {
-//   const email = req.tokenEmail;
 
-//   if (!email) {
-//     return res.status(401).send({ message: 'Unauthorized: No email found in token' });
-//   }
-
-//   try {
-//     const user = await usersCollections.findOne({ email });
-
-//     if (!user) {
-//       return res.status(404).send({ message: 'User not found' });
-//     }
-
-//     if (user.role !== 'agent') {
-//       return res.status(403).send({ message: 'Forbidden: Agents only.....' });
-//     }
-
-//     next(); 
-//   } catch (err) {
-//     console.error('Agent verification error:', err);
-//     return res.status(500).send({ message: 'Server error' });
-//   }
-// };
 const verifyAgent = (req, res, next) => {
   const { role } = req.user;
 
@@ -168,43 +121,6 @@ const verifyAgent = (req, res, next) => {
   next();
 };
 
-
-// const verifyAdminOrAgent = async (req, res, next) => {
-//   const email = req.tokenEmail;
-
-//   if (!email) {
-//     return res.status(401).send({ message: 'Unauthorized: No email in token' });
-//   }
-
-//   try {
-//     const user = await usersCollections.findOne({ email });
-
-//     if (!user) {
-//       return res.status(404).send({ message: 'User not found' });
-//     }
-
-//     if (user.role === 'admin' || user.role === 'agent') {
-//       return next(); 
-//     } else {
-//       return res.status(403).send({ message: 'Forbidden: Admin or Agent only' });
-//     }
-//   } catch (err) {
-//     console.error('Role verification error:', err);
-//     return res.status(500).send({ message: 'Server error' });
-//   }
-// };
-
-
-
-    // app.post('/jwt',(req,res)=>{
-    //   const user ={email:req.body.email};
-    //   console.log(user);
-
-    //  const token=jwt.sign(user,process.env.JWT_SECRET_KEY,{
-    //   expiresIn:'7d',
-    //  })
-    //   res.send({token:token,message:'jwt created successfully'})
-    // })
 
 const verifyAdminOrAgent = (req, res, next) => {
   const { role } = req.user;
@@ -232,11 +148,7 @@ app.get('/user-info', verifyJWT, async (req, res) => {
   });
 });
 
-
-
-
-
-  app.post('/allPolicies',verifyJWT,verifyAdmin,async(req,res)=>{
+app.post('/allPolicies',verifyJWT,verifyAdmin,async(req,res)=>{
     const policy =req.body;
     const result=await policyCollection.insertOne(policy);
     res.send(result)
@@ -970,8 +882,8 @@ app.patch('/blogs/edit/:id', verifyJWT, verifyAdminOrAgent, async (req, res) => 
 
 app.delete('/blogs/:id', verifyJWT, verifyAdminOrAgent, async (req, res) => {
   const blogId = req.params.id;
-  const userEmail = req.user.email;  // ✅ From decoded JWT
-  const userRole = req.user.role;    // ✅ From decoded JWT
+  const userEmail = req.user.email;  
+  const userRole = req.user.role;    
 
   try {
     const blog = await blogCollections.findOne({ _id: new ObjectId(blogId) });
@@ -1023,6 +935,45 @@ app.get('/reviews',async(req,res)=>{
   
   res.send(result)
 })
+app.get("/dashboard-overview", async (req, res) => {
+  try {
+    const totalUsers = await usersCollections.countDocuments();
+    const totalPolicies = await policyCollection.countDocuments();
+    const totalClaims = await claimPolicyCollection.countDocuments();
+    const totalAgents = await agentCollections.countDocuments();
+
+    const policyDistribution = await policiesCol.aggregate([
+      { $group: { _id: "$category", value: { $sum: 1 } } },
+      { $project: { name: "$_id", value: 1, _id: 0 } }
+    ]).toArray();
+
+    // Example: claims per month
+    const claimsPerMonth = await claimsCol.aggregate([
+      {
+        $group: {
+          _id: { $month: "$createdAt" },
+          claims: { $sum: 1 }
+        }
+      },
+      { $project: { month: "$_id", claims: 1, _id: 0 } },
+      { $sort: { month: 1 } }
+    ]).toArray();
+
+    res.json({
+      stats: {
+        totalUsers,
+        totalPolicies,
+        totalClaims,
+        totalAgents,
+      },
+      policyDistribution,
+      claimsPerMonth,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
 
     // Connect the client to the server	(optional starting in v4.7)
     // await client.connect();
