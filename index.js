@@ -953,13 +953,13 @@ app.get("/dashboard-overview", async (req, res) => {
     const totalClaims = await claimPolicyCollection.countDocuments();
     const totalAgents = await agentCollections.countDocuments({ status: "approved" });
 
-    // Policy Distribution
+  
     const policyDistribution = await policyCollection.aggregate([
       { $group: { _id: "$category", value: { $sum: "$purchaseCount" } } },
       { $project: { name: "$_id", value: 1, _id: 0 } }
     ]).toArray();
 
-    // Claims per month (use submitted_At)
+    
     const claimsPerMonth = await claimPolicyCollection.aggregate([
       {
         $group: {
@@ -975,6 +975,46 @@ app.get("/dashboard-overview", async (req, res) => {
       stats: { totalUsers, totalPolicies, totalClaims, totalAgents },
       policyDistribution,
       claimsPerMonth,
+    });
+
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+app.get('/customer-dashboard', verifyJWT, async (req, res) => {
+  try {
+    const userEmail = req.user.email;  
+ 
+
+
+   
+    const myPoliciesCount = await policyCollection.countDocuments({ purchasedBy: userEmail });
+
+
+    const myClaimsCount = await claimPolicyCollection.countDocuments({ email: userEmail });
+
+
+    const policyDistribution = await policyCollection.aggregate([
+      { $match: { purchasedBy: userEmail } },
+      { $group: { _id: "$category", value: { $sum: 1 } } },
+      { $project: { name: "$_id", value: 1, _id: 0 } }
+    ]).toArray();
+
+    const claimsPerMonth = await claimPolicyCollection.aggregate([
+      { $match: { email: userEmail } },
+      { $group: { _id: { $month: "$createdAt" }, claims: { $sum: 1 } } },
+      { $project: { month: "$_id", claims: 1, _id: 0 } },
+      { $sort: { month: 1 } }
+    ]).toArray();
+
+    res.json({
+      stats: {
+        myPolicies: myPoliciesCount,
+        myClaims: myClaimsCount
+      },
+      policyDistribution,
+      claimsPerMonth
     });
 
   } catch (err) {
