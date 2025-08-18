@@ -984,44 +984,53 @@ app.get("/dashboard-overview", async (req, res) => {
 });
 app.get('/customer-dashboard', verifyJWT, async (req, res) => {
   try {
-    const userEmail = req.user.email;  
- 
+    const userEmail = req.user?.email;
+    if (!userEmail) {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
 
-
-   
-    const myPoliciesCount = await policyCollection.countDocuments({ purchasedBy: userEmail });
-
-
+    // My Policy & Claim Count
+    const myPoliciesCount = await applicationCollection.countDocuments({ email: userEmail });
     const myClaimsCount = await claimPolicyCollection.countDocuments({ email: userEmail });
 
-
-    const policyDistribution = await policyCollection.aggregate([
-      { $match: { purchasedBy: userEmail } },
-      { $group: { _id: "$category", value: { $sum: 1 } } },
+    // Policy Distribution (policy name wise)
+    const policyDistribution = await applicationCollection.aggregate([
+      { $match: { email: userEmail } },
+      {
+        $group: {
+          _id: "$name",       // application e 'name' = policy name
+          value: { $sum: 1 }
+        }
+      },
       { $project: { name: "$_id", value: 1, _id: 0 } }
     ]).toArray();
 
+    // Claims per month (using created_at)
     const claimsPerMonth = await claimPolicyCollection.aggregate([
       { $match: { email: userEmail } },
-      { $group: { _id: { $month: "$createdAt" }, claims: { $sum: 1 } } },
+      {
+        $group: {
+          _id: { $month: "$created_at" },
+          claims: { $sum: 1 }
+        }
+      },
       { $project: { month: "$_id", claims: 1, _id: 0 } },
       { $sort: { month: 1 } }
     ]).toArray();
 
     res.json({
-      stats: {
-        myPolicies: myPoliciesCount,
-        myClaims: myClaimsCount
-      },
+      myPolicies: myPoliciesCount,
+      myClaims: myClaimsCount,
       policyDistribution,
       claimsPerMonth
     });
 
   } catch (err) {
-    console.error(err);
+    console.error("Error in /customer-dashboard:", err);
     res.status(500).json({ message: "Server error" });
   }
 });
+
 
 
     // Connect the client to the server	(optional starting in v4.7)
